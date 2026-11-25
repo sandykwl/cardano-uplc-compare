@@ -51,11 +51,10 @@ known gaps. Every other difference is a disagreement, printed with its input.
 ## Running it
 
 You need GHC 9.6.7 and cabal. cardano-uplc is read from a checkout next to this
-one, so the run always tests the commit that checkout holds. Its `cek-machine`
-branch has the machine and the builtins:
+one, so the run always tests the commit that checkout holds:
 
 ```bash
-git clone -b cek-machine https://github.com/sandykwl/cardano-uplc.git
+git clone https://github.com/sandykwl/cardano-uplc.git
 git clone https://github.com/sandykwl/cardano-uplc-compare.git
 cd cardano-uplc-compare
 cabal update                    # the package index is pinned to 2026-09-24

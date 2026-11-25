@@ -70,8 +70,8 @@ BUGS = {
     "argument-first": (
         "the machine computes an argument once before its function",
         "src/Cardano/UPLC/Machine.hs",
-        replace("  Apply _ f x -> compute var (FrameAwaitFunTerm env x : stack) env f\n",
-                "  Apply _ f x -> compute var [] env x >> compute var (FrameAwaitFunTerm env x : stack) env f\n"),
+        replace("  Apply _ f x -> compute params (FrameAwaitFunTerm env x : stack) env f\n",
+                "  Apply _ f x -> compute params [] env x >> compute params (FrameAwaitFunTerm env x : stack) env f\n"),
         ["300"]),
     "discharge-depth": (
         "a returned lambda's body discharged from depth 0, not 1",

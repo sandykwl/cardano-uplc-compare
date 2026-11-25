@@ -179,6 +179,9 @@ toPlutusVariant = \case
   U.VariantD -> DefaultFunSemanticsVariantD
   U.VariantE -> DefaultFunSemanticsVariantE
 
+paramsFor :: U.SemanticsVariant -> U.Params
+paramsFor var = U.defaultParams {U.semanticsVariant = var}
+
 -- Agree carries the kind of outcome both reached.
 -- Unrun: cardano-uplc does not run this builtin yet, and plutus-core got past
 -- the point where it would.
@@ -198,7 +201,7 @@ compareWith :: Bool -> Cek.ExBudgetMode Cek.RestrictingSt DefaultUni DefaultFun 
 compareWith mustFail mode var t = case theirs mode var t of
   OutOfBudget
     | mustFail -> do
-        ours <- timeout 5000000 (evaluate (forceResult (U.evaluateWith var t)))
+        ours <- timeout 5000000 (evaluate (forceResult (U.evaluateWith (paramsFor var) t)))
         pure $ case ours of
           Just (Right r) -> Disagree (take 600 ("plutus-core ran out of budget, cardano-uplc returned " <> show r))
           _ -> Skipped
@@ -206,7 +209,7 @@ compareWith mustFail mode var t = case theirs mode var t of
   expected -> do
     -- plutus-core finished, so cardano-uplc must too; the timeout only turns a
     -- hang into a report.
-    ours <- timeout 5000000 (evaluate (forceResult (U.evaluateWith var t)))
+    ours <- timeout 5000000 (evaluate (forceResult (U.evaluateWith (paramsFor var) t)))
     pure $ case (ours, expected) of
       (Nothing, _) -> Disagree "cardano-uplc did not finish"
       (Just (Right r), Finished r') | r == r' -> Agree (kind r)
