@@ -113,6 +113,21 @@ BUGS = {
         "rotateByteString takes rem where it needs mod",
         "src/Cardano/UPLC/Machine/Builtins/Bitwise.hs",
         replace("r = k `mod` bits", "r = k `rem` bits"), ["builtins", "500"]),
+    "hash-swap": (
+        "sha3_256 computed as Keccak-256, a hash of the same width",
+        "src/Cardano/UPLC/Machine/Builtins/Hash.hs",
+        replace("sha3_256 = digest SHA3_256", "sha3_256 = digest Keccak_256"), ["builtins", "500"]),
+    "message-bound": (
+        "variants D and E stop bounding a Schnorr message at 65536 bytes",
+        "src/Cardano/UPLC/Machine/Builtins.hs",
+        replace("signature (checkSchnorr checks) 32 Nothing k boundedByteString m s",
+                "signature (checkSchnorr checks) 32 Nothing k byteString m s"),
+        # Only a message over the bound shows it, so only under D and E.
+        ["builtins", "500"]),
+    "verdict": (
+        "an Ed25519 verdict read the wrong way round",
+        "cardano-uplc-crypto/src/Cardano/UPLC/Crypto.hsc",
+        replace("            pure (r == 0)", "            pure (r /= 0)"), ["builtins", "500"]),
 }
 
 DISAGREEMENTS = re.compile(r"^(.*?): .*?\b([1-9][0-9]*) disagreements$")

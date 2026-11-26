@@ -116,12 +116,12 @@ python3 scripts/planted-bugs.py              # every bug
 python3 scripts/planted-bugs.py readbit      # one of them
 ```
 
-There are fourteen, at least one for each comparison: swapped builtin tags,
+There are seventeen, at least one for each comparison: swapped builtin tags,
 wrong `Data` chunking, a number reader that reads too far, a token quantity
 out of range, reversed `case` branches, two machine mistakes, six builtin
-mistakes, and a wrong arity. For each it prints `caught` and the families that reported it, or
-`MISSED`. It exits with status 1 if any bug is missed. Your checkout is never
-changed.
+mistakes, a wrong arity, and three in the hashes and signature checks. For
+each it prints `caught` and the families that reported it, or `MISSED`. It
+exits with status 1 if any bug is missed. Your checkout is never changed.
 
 ## What it does not check
 

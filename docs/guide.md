@@ -300,7 +300,7 @@ confused.
 ## Checking that it can fail
 
 A comparison that never reports anything might be broken. `scripts/planted-bugs.py`
-plants fourteen known bugs, one at a time, in a copy of the cardano-uplc
+plants seventeen known bugs, one at a time, in a copy of the cardano-uplc
 checkout, and runs the comparison against each. Every one must be caught.
 
 | Bug | Families that reported it |
@@ -319,6 +319,9 @@ checkout, and runs the comparison against each. Every one must be caught.
 | a partial builtin turned back into a term without its forces | builtins |
 | `rotateByteString` takes `rem` where it needs `mod` | builtins |
 | `sha2_256` given two arguments where it takes one | forces and arity |
+| `sha3_256` computed as Keccak-256 | builtins |
+| variants D and E stop bounding a Schnorr message at 65536 bytes | builtins, under D and E |
+| an Ed25519 verdict read the wrong way round, in `cardano-uplc-crypto` | builtins |
 
 The inputs are random, so how many disagreements each bug causes changes from
 run to run: the swapped builtins show up a handful of times, the
@@ -326,6 +329,12 @@ run to run: the swapped builtins show up a handful of times, the
 modulus of 1 beside an argument out of range, or beside a zero base with a
 negative exponent, so the modulus is drawn from 1, 0, -1 and 2 two times in
 five, and this bug is planted with 2,000 applications of each builtin.
+
+No signature length rule is planted. `cardano-uplc-crypto` checks the key,
+signature and ECDSA message lengths again before it calls the libraries, so a
+rule loosened in cardano-uplc alone changes no result here. The message bound
+of variants D and E is applied in the core package only, not again in
+`cardano-uplc-crypto`, so that is the rule planted.
 
 ## What is not compared
 
