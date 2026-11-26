@@ -17,6 +17,7 @@ executable cardano-uplc-compare
     Family
     Gen
     Shape
+    Sign
     Value
   default-language: GHC2021
   default-extensions:
@@ -26,7 +27,9 @@ executable cardano-uplc-compare
   build-depends:
     , base
     , bytestring
+    , cardano-crypto-class
     , cardano-uplc
+    , cardano-uplc-crypto
     , cborg
     , containers
     , directory

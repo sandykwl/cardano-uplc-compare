@@ -119,8 +119,9 @@ DISAGREEMENTS = re.compile(r"^(.*?): .*?\b([1-9][0-9]*) disagreements$")
 
 
 def copy_package(src, dst):
-    # The package's own files are all a build needs: the top-level files and
-    # the src and test directories.
+    # The package's own files are all a build needs: the top-level files, the
+    # src and test directories, and cardano-uplc-crypto, which the signature
+    # checks come from.
     os.makedirs(dst)
     for name in os.listdir(src):
         path = os.path.join(src, name)
@@ -128,12 +129,15 @@ def copy_package(src, dst):
             shutil.copy2(path, dst)
     for name in ("src", "test"):
         shutil.copytree(os.path.join(src, name), os.path.join(dst, name))
+    shutil.copytree(os.path.join(src, "cardano-uplc-crypto"), os.path.join(dst, "cardano-uplc-crypto"),
+                    ignore=shutil.ignore_patterns("dist-newstyle"))
 
 
 def project_file(tmp, copy):
     with open(os.path.join(HERE, "cabal.project"), encoding="utf-8") as f:
         text = f.read()
-    text, n = re.subn(r"^packages:.*$", f"packages: {HERE} {copy}", text, count=1, flags=re.M)
+    packages = f"packages: {HERE} {copy} {os.path.join(copy, 'cardano-uplc-crypto')}"
+    text, n = re.subn(r"^packages:.*$", packages, text, count=1, flags=re.M)
     assert n == 1, "cabal.project has no packages line"
     path = os.path.join(tmp, "cabal.project")
     with open(path, "w", encoding="utf-8") as f:

@@ -1,6 +1,6 @@
 -- cardano-uplc is read from a checkout next to this one, so a comparison is
 -- always of the commit that checkout holds.
-packages: . ../cardano-uplc
+packages: . ../cardano-uplc ../cardano-uplc/cardano-uplc-crypto
 
 repository cardano-haskell-packages
   url: https://chap.intersectmbo.org/
@@ -20,7 +20,8 @@ index-state:
 
 constraints: plutus-core ==1.70.0.0
 
--- Nothing compared here needs plutus-core's crypto, and turning it off
--- removes the libsodium, secp256k1 and blst system libraries.
+-- plutus-core's crypto is on, since the hashes and signature checks are
+-- compared with its own. It needs libsodium, libsecp256k1 and blst, as the
+-- README explains.
 package plutus-core
-  flags: -with-crypto
+  flags: +with-crypto

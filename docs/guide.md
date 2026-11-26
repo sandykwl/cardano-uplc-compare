@@ -33,6 +33,7 @@ source is in `src/`:
 | `Eval.hs` | The two CEK machines on generated terms |
 | `Family.hs` | The builtins, under each semantics variant |
 | `Shape.hs` | Each builtin's number of forces and arguments |
+| `Sign.hs` | Signed messages for the signature checks, valid and damaged |
 | `Convert.hs` | Turns plutus-core's programs, `Data` and values into cardano-uplc's types |
 | `Gen.hs` | Generators, copied from cardano-uplc's own tests |
 | `Bits.hs` | A small bit writer for hand-built inputs |
@@ -162,8 +163,9 @@ limit turns a hang into a reported disagreement.
 ## Builtins
 
 Builtins are the primitive operations: `addInteger`, `sliceByteString`,
-`readBit` and the rest. `Family.hs` compares the 33 that cardano-uplc's
-machine runs: the integer, bytestring and bitwise builtins, and `ifThenElse`.
+`readBit` and the rest. `Family.hs` compares the 42 that cardano-uplc's
+machine runs: the integer, bytestring and bitwise builtins, the six hashes, the
+three signature checks, and `ifThenElse`.
 
 ### Semantics variants
 
@@ -189,6 +191,36 @@ checks: 2^8191 for `expModInteger`, the 8192-byte width limit of
 drawn around the length of the byte string beside it, in bytes and in bits, on
 both sides of each end. Byte strings are of length 0, 1, 2, 64, 4096, 4097,
 65536 and others.
+
+### Hashes and signatures
+
+A hash's input is empty, one byte, 64 bytes, 65536 or 65537 bytes, or short and
+random. Variants D and E refuse a byte string longer than 65536 bytes, so the
+last two lengths sit either side of that bound.
+
+A signature check's three arguments, the key, the message and the signature,
+only mean something together, so `Sign.hs` makes them together. It signs a
+random message with a random key using `cardano-crypto-class`, the library
+plutus-core verifies with, and then often damages the result: a byte changed
+in the key, the message or the signature, or one of them a byte too short or
+too long. Each scheme also gets the damage its rules are sensitive to:
+
+- Ed25519: a key or the signature's `R` replaced by one of the seven
+  small-order encodings libsodium refuses, and an `S` pushed past the group
+  order;
+- ECDSA on secp256k1: the high `s` that libsecp256k1 refuses, an `s` past the
+  group order, an `r` equal to it, a key with a random `x`, a key with a wrong
+  prefix byte, and a signature of zeros;
+- Schnorr on secp256k1: a random key, and keys of all zeros and all ones.
+
+Whether a damaged signature gives `False` or an error depends on the scheme and
+on what was damaged. `Sign.hs` does not predict it. The two machines have to
+agree.
+
+cardano-uplc runs these builtins through its `cardano-uplc-crypto` package,
+which calls libsodium and libsecp256k1 too, so this comparison checks
+cardano-uplc's length rules and the way it reads the libraries' answers. It
+does not compare two implementations of the curves.
 
 ### Wrong applications
 
@@ -227,17 +259,20 @@ term. Elsewhere, a builtin cardano-uplc does not run yet may stop with
 Here is part of a run at 200 cases, against cardano-uplc with its builtins:
 
 ```
-decoder, mutated encodings: 200 inputs: both accept 48, both refuse 152, 0 known gaps, 0 disagreements
+decoder, mutated encodings: 200 inputs: both accept 41, both refuse 159, 0 known gaps, 0 disagreements
 builtin tags: 128 inputs: both accept 94, both refuse 22, 12 known gaps, 0 disagreements
   gaps: builtin tag 94 1; builtin tag 95 1; …
 machine, generated terms: 204 terms, 203 agree, 1 skipped for plutus-core's budget, 0 disagreements
-  agreed on: ErrorTerm 19; FreeVariable 14; NotAFunction 20; NotDelayed 27; a constant 51; a delay 31; a lambda 41;
-builtins, 200 applications of each of 33 builtins under each of 5 variants: 33000 evaluations, 0 disagreements
+  agreed on: ErrorTerm 14; False 5; FreeVariable 20; NotAFunction 26; NotDelayed 22; True 10; a constant 33; a delay 39; a lambda 34;
+builtins, 200 applications of each of 42 builtins under each of 5 variants: 42000 evaluations, 0 disagreements
   per builtin, agree/skipped for plutus-core's budget/disagree, under A B C D E:
-  AddInteger                200/0/0 | 200/0/0 | 200/0/0 | 200/0/0 | 200/0/0
-  ReplicateByte             184/16/0 | 184/16/0 | 184/16/0 | 184/16/0 | 184/16/0
+  AddInteger                       200/0/0 | 200/0/0 | 200/0/0 | 200/0/0 | 200/0/0
+  ReplicateByte                    186/14/0 | 186/14/0 | 186/14/0 | 186/14/0 | 186/14/0
   …
-  VariantE: BuiltinArgumentType 695; BuiltinFailure 897; BuiltinNeedsArgument 660; BuiltinNeedsForce 9; ErrorTerm 144; NotAFunction 205; a constant 3658; a delay 11; a lambda 32; another term 273;
+  the hashes and signature checks, what both machines reached, per variant:
+  VerifyEd25519Signature           VariantE: BuiltinArgumentType 22; BuiltinFailure 42; BuiltinNeedsArgument 16; ErrorTerm 1; False 83; NotAFunction 5; True 22; another term 9;
+  …
+  VariantE: BuiltinArgumentType 893; BuiltinFailure 1231; BuiltinNeedsArgument 800; BuiltinNeedsForce 9; ErrorTerm 158; False 749; NotAFunction 260; True 397; a constant 3505; a delay 18; a lambda 31; another term 335;
 RESULT: no disagreements
 ```
 
@@ -249,8 +284,10 @@ that constants, lambdas, delays and each error all appear. In the builtin
 table each cell is agreed/skipped/disagreed for one variant. `replicateByte`
 has skips because plutus-core charges for an application before running it,
 and a length such as 2^63 costs more than even its very large budget.
-cardano-uplc then must not return a value, and it did not. Any disagreement
-is printed after the summary with the term and both answers.
+cardano-uplc then must not return a value, and it did not. For the hashes
+and signature checks the run also counts what both machines reached under each
+variant: `True`, `False` and failures should all appear. Any disagreement is
+printed after the summary with the term and both answers.
 
 ## A corpus
 
@@ -294,6 +331,8 @@ five, and this bug is planted with 2,000 applications of each builtin.
 
 - builtins cardano-uplc's machine does not run yet, and `constr` and `case`
   at run time;
+- the signature checks against a second implementation of the curves: both
+  sides call the same C libraries;
 - the cost of evaluation, since costing is outside cardano-uplc's scope;
 - speed.
 

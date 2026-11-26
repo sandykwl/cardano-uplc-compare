@@ -1,6 +1,6 @@
-{- | The integer, bytestring and bitwise builtins and ifThenElse, applied to
-arguments at the edges of their ranges, evaluated by both machines under each
-of the five semantics variants.
+{- | The integer, bytestring, bitwise and cryptographic builtins and
+ifThenElse, applied to arguments at the edges of their ranges, evaluated by
+both machines under each of the five semantics variants.
 
 Every application is run five times, once per variant, and the two machines
 must agree on the result or on the error and the term that caused it. Most
@@ -9,7 +9,9 @@ a wrong argument type, the wrong number of forces or arguments, or an
 argument bound by a lambda. The edge values are the limits
 plutus-core checks: the 64-bit range of an index, 2^8191 for expModInteger,
 8192 bytes for integerToByteString, and the 2^262143 and 65536-byte bounds of
-variants D and E.
+variants D and E. The hashes are tried at the lengths around that bound, and
+the signature checks on signatures made by cardano-crypto-class, valid and
+then damaged (see Sign).
 -}
 module Family (familyReport) where
 
@@ -24,6 +26,7 @@ import Data.ByteString qualified as BS
 import Data.List (intercalate)
 import Data.Map.Strict qualified as Map
 import Eval (Outcome (..), compareUnder)
+import Sign (Scheme (..), genHashLength, genSignatureArgs)
 import Test.QuickCheck (Gen, arbitrary, choose, elements, frequency, generate, oneof, vectorOf)
 
 type T = Term DeBruijn ()
@@ -42,6 +45,7 @@ data Kind
   | KBool
   | KIntList -- writeBits' positions
   | KAny -- ifThenElse's branches
+  | KHashIn -- a hash's input
 
 -- Forces, then argument kinds. Only ifThenElse takes a force.
 signature :: DefaultFun -> (Int, [Kind])
@@ -79,7 +83,24 @@ signature = \case
   CountSetBits -> (0, [KBytes])
   FindFirstSetBit -> (0, [KBytes])
   IfThenElse -> (1, [KBool, KAny, KAny])
+  f | f `elem` hashes -> (0, [KHashIn])
+  f | Just _ <- signatureScheme f -> (0, [KBytes, KBytes, KBytes])
   f -> error ("not compared here: " <> show f)
+
+hashes :: [DefaultFun]
+hashes = [Sha2_256, Sha3_256, Blake2b_256, Keccak_256, Blake2b_224, Ripemd_160]
+
+-- A signature check's three arguments come from one signed message, so they
+-- are made together.
+signatureScheme :: DefaultFun -> Maybe Scheme
+signatureScheme = \case
+  VerifyEd25519Signature -> Just Ed25519
+  VerifyEcdsaSecp256k1Signature -> Just Ecdsa
+  VerifySchnorrSecp256k1Signature -> Just Schnorr
+  _ -> Nothing
+
+signatureChecks :: [DefaultFun]
+signatureChecks = [VerifyEd25519Signature, VerifyEcdsaSecp256k1Signature, VerifySchnorrSecp256k1Signature]
 
 builtins :: [DefaultFun]
 builtins =
@@ -93,6 +114,8 @@ builtins =
   , ReplicateByte, ShiftByteString, RotateByteString, CountSetBits, FindFirstSetBit
   , IfThenElse
   ]
+    <> hashes
+    <> signatureChecks
 
 -- Values --------------------------------------------------------------------
 
@@ -192,6 +215,7 @@ genArg len = \case
     m <- frequency [(7, pure len), (3, genLength)]
     constant . CByteString <$> genBytes m
   KBool -> constant . CBool <$> elements [False, True]
+  KHashIn -> genHashLength >>= fmap (constant . CByteString) . genBytes
   KIntList -> do
     n <- frequency [(2, pure 0), (6, choose (1, 4)), (1, choose (5, 60))]
     constant . CList TyInteger . map CInteger <$> vectorOf n (genIndex len)
@@ -232,7 +256,9 @@ genCase f = do
   let (k, kinds) = signature f
       n = length kinds
   len <- genLength
-  args <- mapM (genArg len) kinds
+  args <- case signatureScheme f of
+    Just scheme -> (\(key, msg, sig) -> map (constant . CByteString) [key, msg, sig]) <$> genSignatureArgs scheme
+    Nothing -> mapM (genArg len) kinds
   let saturated = applyTo k f args
   frequency
     [ (58, pure saturated)
@@ -274,12 +300,13 @@ instance Monoid Counts where
 data Tally = Tally
   { perCell :: !(Map.Map (DefaultFun, SemanticsVariant) Counts)
   , perKind :: !(Map.Map (SemanticsVariant, String) Int)
+  , perResult :: !(Map.Map (DefaultFun, SemanticsVariant, String) Int)
   , failures :: ![(DefaultFun, SemanticsVariant, T, String)]
   }
 
 familyReport :: Int -> IO Bool
 familyReport n = do
-  tally <- foldM run (Tally Map.empty Map.empty []) [(f, i) | f <- builtins, i <- [1 .. n]]
+  tally <- foldM run (Tally Map.empty Map.empty Map.empty []) [(f, i) | f <- builtins, i <- [1 .. n]]
   putStrLn $
     "builtins, " <> show n <> " applications of each of " <> show (length builtins)
       <> " builtins under each of 5 variants: " <> show (length builtins * n * 5) <> " evaluations, "
@@ -287,8 +314,14 @@ familyReport n = do
   putStrLn "  per builtin, agree/skipped for plutus-core's budget/disagree, under A B C D E:"
   forM_ builtins $ \f ->
     putStrLn $
-      "  " <> padTo 26 (show f)
+      "  " <> padTo 33 (show f)
         <> intercalate " | " [cell (Map.findWithDefault mempty (f, v) (perCell tally)) | v <- variants]
+  putStrLn "  the hashes and signature checks, what both machines reached, per variant:"
+  forM_ (hashes <> signatureChecks) $ \f ->
+    forM_ variants $ \v ->
+      putStrLn $
+        "  " <> padTo 33 (show f) <> show v <> ": "
+          <> concat [k <> " " <> show c <> "; " | ((f', v', k), c) <- Map.toList (perResult tally), f' == f, v' == v]
   putStrLn "  per variant, what both machines reached:"
   forM_ variants $ \v ->
     putStrLn $
@@ -306,8 +339,13 @@ familyReport n = do
       foldM (one f t) tally variants
     one f t tally v = do
       o <- compareUnder v t
-      pure $ case o of
-        Agree k -> tally {perCell = bump (Counts 1 0 0), perKind = Map.insertWith (+) (v, k) 1 (perKind tally)}
+      pure $! case o of
+        Agree k ->
+          tally
+            { perCell = bump (Counts 1 0 0)
+            , perKind = Map.insertWith (+) (v, k) 1 (perKind tally)
+            , perResult = Map.insertWith (+) (f, v, k) 1 (perResult tally)
+            }
         Skipped -> tally {perCell = bump (Counts 0 1 0)}
         Disagree w -> tally {perCell = bump (Counts 0 0 1), failures = (f, v, t, w) : failures tally}
         Unrun w -> tally {perCell = bump (Counts 0 0 1), failures = (f, v, t, "not run by cardano-uplc: " <> w) : failures tally}

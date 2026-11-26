@@ -33,12 +33,14 @@ term, or fail with the same error and the same offending term. A generated
 term can loop for ever, so plutus-core runs it first, with a budget, and a
 term it cannot finish is skipped; the guide explains how that path is tested.
 
-**Builtins.** The 33 builtins cardano-uplc's machine runs (the integer,
-bytestring and bitwise ones, and `ifThenElse`) are applied to arguments at the
-edges of their ranges. Each application is evaluated by both machines under
-each of plutus-core's five builtin semantics variants, A to E, and the results
-must match. Some applications are deliberately wrong: an argument of the wrong
-type, a missing or extra force, too few or too many arguments.
+**Builtins.** The 42 builtins cardano-uplc's machine runs (the integer,
+bytestring and bitwise ones, the six hashes, the three signature checks, and
+`ifThenElse`) are applied to arguments at the edges of their ranges. Each
+application is evaluated by both machines under each of plutus-core's five
+builtin semantics variants, A to E, and the results must match. Some
+applications are deliberately wrong: an argument of the wrong type, a missing
+or extra force, too few or too many arguments. The signature checks are given
+signatures made with `cardano-crypto-class`, valid and then damaged.
 
 **Each builtin's forces and arity.** For all 94 builtins cardano-uplc knows, a
 grid of terms forces and applies the builtin different numbers of times. Both
@@ -62,8 +64,18 @@ cabal run -w ghc-9.6.7 cardano-uplc-compare -- 1000
 ```
 
 The first build compiles plutus-core and about 150 other packages, which takes
-a while. plutus-core's crypto is turned off in `cabal.project`, so no system
-library is needed.
+a while. plutus-core is built with its crypto, and cardano-uplc's signature
+checks come from the `cardano-uplc-crypto` package in the same checkout, so
+three C libraries must be where `pkg-config` finds them: libsodium,
+libsecp256k1 0.3.2 or later with its `schnorrsig` and `extrakeys` modules, and
+blst 0.3.14 or later. blst installs no `.pc` file, so one naming `libblst` and
+its version has to be written by hand. The program has no run path, so the
+libraries' directory must be on `LD_LIBRARY_PATH` when it runs as well. With
+all three under `~/.local`:
+
+```bash
+export PKG_CONFIG_PATH="$HOME/.local/lib/pkgconfig" LD_LIBRARY_PATH="$HOME/.local/lib"
+```
 
 The number is how many cases each random family draws: 1000 programs, 1000
 terms, 1000 applications of each builtin, and so on. The hand-built families
@@ -114,8 +126,9 @@ changed.
 ## What it does not check
 
 The builtins cardano-uplc's machine does not run yet, and `constr` and `case`
-at run time. Nor the cost of evaluation: costing is outside cardano-uplc's
-scope, so its machine has no budget.
+at run time. Nor a second implementation of the signature curves: both sides
+call the same C libraries. Nor the cost of evaluation: costing is outside
+cardano-uplc's scope, so its machine has no budget.
 
 The reference is plutus-core 1.70.0.0, pinned with the package index in
 `cabal.project`. Moving that pin is how the comparison moves to a newer

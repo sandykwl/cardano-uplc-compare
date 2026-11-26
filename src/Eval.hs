@@ -18,6 +18,7 @@ the builtin families use.
 module Eval (evalReport, builtinToPlutus, Outcome (..), compareUnder, toPlutusVariant) where
 
 import Cardano.UPLC.Constant (Constant (..))
+import Cardano.UPLC.Crypto (libraryChecks)
 import Cardano.UPLC.Ty (Ty (TyBool, TyInteger))
 import Cardano.UPLC.Builtin qualified as U
 import Cardano.UPLC.Machine qualified as U
@@ -179,8 +180,10 @@ toPlutusVariant = \case
   U.VariantD -> DefaultFunSemanticsVariantD
   U.VariantE -> DefaultFunSemanticsVariantE
 
+-- Without signature checks cardano-uplc does not run the three signature
+-- builtins. libraryChecks uses the same C libraries as plutus-core.
 paramsFor :: U.SemanticsVariant -> U.Params
-paramsFor var = U.defaultParams {U.semanticsVariant = var}
+paramsFor var = U.defaultParams {U.semanticsVariant = var, U.signatureChecks = libraryChecks}
 
 -- Agree carries the kind of outcome both reached.
 -- Unrun: cardano-uplc does not run this builtin yet, and plutus-core got past
@@ -230,6 +233,7 @@ compareWith mustFail mode var t = case theirs mode var t of
     -- timeout, so the error is forced here to its constructor.
     forceResult r = either (\e -> length (take 1 (show e))) (\x -> x `seq` 0) r `seq` r
     kind = \case
+      U.Constant _ (CBool b) -> show b
       U.Constant {} -> "a constant"
       U.LamAbs {} -> "a lambda"
       U.Delay {} -> "a delay"
